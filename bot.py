@@ -11,7 +11,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-CHANNEL_ID_RAW = os.getenv("CHANNEL_ID", "").strip()
 
 logging.basicConfig(
     level=logging.INFO,
@@ -25,32 +24,19 @@ MAX_RESTART_DELAY_SECONDS = 60
 STABLE_RUNTIME_SECONDS = 300
 
 
-def load_channel_id() -> int:
-    if not CHANNEL_ID_RAW:
-        raise RuntimeError("Не задан CHANNEL_ID в переменных окружения")
-    try:
-        return int(CHANNEL_ID_RAW)
-    except ValueError as exc:
-        raise RuntimeError(
-            "CHANNEL_ID должен быть числом, например -1001234567890"
-        ) from exc
-
-
-async def run_once(channel_id: int) -> None:
+async def run_once() -> None:
     bot = Bot(token=BOT_TOKEN)
     dp = Dispatcher()
 
     @dp.chat_join_request()
     async def approve_all_requests(request: ChatJoinRequest) -> None:
-        if request.chat.id != channel_id:
-            return
-
         try:
             await request.approve()
             logger.info(
-                "Заявка одобрена: user_id=%s, chat_id=%s",
+                "Заявка одобрена: user_id=%s, chat_id=%s, chat_title=%s",
                 request.from_user.id,
                 request.chat.id,
+                request.chat.title,
             )
         except Exception:
             logger.exception(
@@ -62,9 +48,9 @@ async def run_once(channel_id: int) -> None:
     try:
         me = await bot.get_me()
         logger.info(
-            "Бот @%s запущен. Канал для заявок: %s",
+            "Бот @%s запущен. Автопринятие заявок включено для всех чатов, "
+            "где бот получает заявки.",
             me.username,
-            channel_id,
         )
         await dp.start_polling(
             bot,
@@ -78,13 +64,12 @@ async def main() -> None:
     if not BOT_TOKEN:
         raise RuntimeError("Не задан BOT_TOKEN в переменных окружения")
 
-    channel_id = load_channel_id()
     restart_delay = RESTART_DELAY_SECONDS
 
     while True:
         started_at = time.monotonic()
         try:
-            await run_once(channel_id)
+            await run_once()
             logger.warning("Polling завершился. Перезапускаю бота.")
         except asyncio.CancelledError:
             raise
@@ -104,6 +89,6 @@ async def main() -> None:
 if __name__ == "__main__":
     try:
         asyncio.run(main())
-    except (RuntimeError, ValueError) as error:
+    except RuntimeError as error:
         logger.error("%s", error)
         raise SystemExit(1)
