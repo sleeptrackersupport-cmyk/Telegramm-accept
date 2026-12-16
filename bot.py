@@ -4,7 +4,6 @@ import os
 import sys
 
 from aiogram import Bot, Dispatcher
-from aiogram.enums import ChatType
 from aiogram.types import ChatJoinRequest
 from dotenv import load_dotenv
 
@@ -27,7 +26,9 @@ def load_channel_id() -> int:
     try:
         return int(CHANNEL_ID_RAW)
     except ValueError as exc:
-        raise RuntimeError("CHANNEL_ID должен быть числом, например -1001234567890") from exc
+        raise RuntimeError(
+            "CHANNEL_ID должен быть числом, например -1001234567890"
+        ) from exc
 
 
 async def main() -> None:
@@ -60,7 +61,11 @@ async def main() -> None:
 
     try:
         me = await bot.get_me()
-        logger.info("Бот @%s запущен. Канал для заявок: %s", me.username, channel_id)
+        logger.info(
+            "Бот @%s запущен. Канал для заявок: %s",
+            me.username,
+            channel_id,
+        )
         await dp.start_polling(
             bot,
             allowed_updates=["chat_join_request"],
