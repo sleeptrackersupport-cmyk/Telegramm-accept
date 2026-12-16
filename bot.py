@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import sys
+import time
 
 from aiogram import Bot, Dispatcher
 from aiogram.types import ChatJoinRequest
@@ -19,10 +20,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger("auto_accept_bot")
 
+RESTART_DELAY_SECONDS = 5
+MAX_RESTART_DELAY_SECONDS = 60
+STABLE_RUNTIME_SECONDS = 300
+
 
 def load_channel_id() -> int:
     if not CHANNEL_ID_RAW:
-        raise RuntimeError("Не задан CHANNEL_ID в файле .env")
+        raise RuntimeError("Не задан CHANNEL_ID в переменных окружения")
     try:
         return int(CHANNEL_ID_RAW)
     except ValueError as exc:
@@ -31,17 +36,12 @@ def load_channel_id() -> int:
         ) from exc
 
 
-async def main() -> None:
-    if not BOT_TOKEN:
-        raise RuntimeError("Не задан BOT_TOKEN в файле .env")
-
-    channel_id = load_channel_id()
+async def run_once(channel_id: int) -> None:
     bot = Bot(token=BOT_TOKEN)
     dp = Dispatcher()
 
     @dp.chat_join_request()
     async def approve_all_requests(request: ChatJoinRequest) -> None:
-        # Обрабатываем заявки только из одного настроенного канала.
         if request.chat.id != channel_id:
             return
 
@@ -72,6 +72,33 @@ async def main() -> None:
         )
     finally:
         await bot.session.close()
+
+
+async def main() -> None:
+    if not BOT_TOKEN:
+        raise RuntimeError("Не задан BOT_TOKEN в переменных окружения")
+
+    channel_id = load_channel_id()
+    restart_delay = RESTART_DELAY_SECONDS
+
+    while True:
+        started_at = time.monotonic()
+        try:
+            await run_once(channel_id)
+            logger.warning("Polling завершился. Перезапускаю бота.")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "Бот аварийно остановился. Повторный запуск через %s сек.",
+                restart_delay,
+            )
+
+        if time.monotonic() - started_at >= STABLE_RUNTIME_SECONDS:
+            restart_delay = RESTART_DELAY_SECONDS
+
+        await asyncio.sleep(restart_delay)
+        restart_delay = min(restart_delay * 2, MAX_RESTART_DELAY_SECONDS)
 
 
 if __name__ == "__main__":
